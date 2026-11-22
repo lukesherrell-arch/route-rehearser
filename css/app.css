@@ -265,3 +265,5 @@ td:last-child { text-align: right; white-space: nowrap; }
 .cloud-ok { color: #1e7b34; }
 .cloud-bad { color: #b3261e; }
 #dlgRandom .row label { display: grid; gap: 2px; font-size: 14px; flex: 1; min-width: 120px; }
+.roadstate { margin: -4px 0 6px; color: var(--muted); }
+.roadstate button { min-height: 30px; padding: 2px 10px; font-size: 13px; margin-left: 6px; }

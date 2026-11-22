@@ -33,6 +33,12 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - **Cloud saving:** saved routes go to `routes.json` in a private GitHub repository, so PC and phone share them. Set up once per device in Routes → Cloud saving (repository name + fine-grained token with Contents read/write on that repo only). Syncs on start, a few seconds after any change, when the app comes back into view, and with "Sync now". Newest copy of each route wins; deleted routes stay deleted.
 - **🎲 Random route:** start (typed or picked on the map), "up to N miles away" and/or "about N minutes", loop back to start or not, avoid motorways (on by default). Random spots are snapped to roads with Street View (free look-ups), then up to 4 tries adjust the size to hit the time. **🎲 Another** makes a fresh one with the same settings.
 
+## Round 5.1–5.4 (road details)
+- Lighter OpenStreetMap requests (small boxes along the route), more servers, and the real reason shown when it fails.
+- Green bars on the slider where lane arrows show, with jump buttons in Checkpoints.
+- Lane arrows follow Google's instruction at gentle forks ("Slight left").
+- Road details are fetched as soon as a route is shown, with a status line under it. If OpenStreetMap is busy it tries again by itself after 2, 5 and 10 minutes, then stops and offers "Try again".
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons

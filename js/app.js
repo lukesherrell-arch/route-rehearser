@@ -11,7 +11,7 @@ import * as U from './units.js';
 import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 
-const VERSION = 'Round 5.3 (cloud saving, random routes, lane-arrow fixes) · 18 Nov 2026';
+const VERSION = 'Round 5.4 (road details fetched early, retried by itself) · 18 Nov 2026';
 import { METERS, count, thisMonth, thisSession, onChange } from './usage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -137,6 +137,10 @@ function setRoute(route, fresh = false) {
   $('routeInfo').hidden = false;
   $('btnAnother').hidden = !route.isRandom;
   renderVias();
+  // Fetch road details now, so they're ready by the time you rehearse.
+  // A short wait first, so dragging a via point about doesn't ask for each spot.
+  renderRoadStatus();
+  setTimeout(() => route === state.route && loadRoadData('auto'), 2500);
 }
 
 function updateSummary() {
@@ -626,7 +630,7 @@ async function rehearse() {
       toast('Carried on from where you stopped. Drag the slider left to start again.', 5000);
     }
   }
-  loadRoadData(); // in the background; the banner updates when it arrives
+  loadRoadData('auto'); // in the background; the banner updates when it arrives
   if (!state.imagery.images.length) {
     toast('No Street View images found along this route.', 6000);
     return;
@@ -803,42 +807,86 @@ function updateBanner(d) {
 // (free, no key). Kept with the route, so it's only fetched once.
 const OSM_VERSION = 2; // 2: lanes follow Google's instruction (fixes slight-left forks)
 
-async function loadRoadData(force = false) {
+// The free OpenStreetMap servers are sometimes busy, so a failed fetch is
+// tried again by itself a few times (2, 5 and 10 minutes later) while the
+// app is open. After that it stops and waits for "Try again" / "Refresh".
+// Nothing here uses Google or costs anything.
+const RETRY_MINS = [2, 5, 10];
+
+// mode: 'auto'   – first fetch when a route is shown (skipped if already fetched or tried)
+//       'retry'  – one of the timed retries
+//       'manual' – the person pressed Try again / Refresh: starts the count afresh
+async function loadRoadData(mode = 'auto') {
   const route = state.route;
-  if (!force && route.osm?.v === OSM_VERSION) return;
-  if (route.osmLoading) return;
+  if (!route || route.osmLoading) return;
+  if (mode === 'auto' && (route.osm?.v === OSM_VERSION || route.osmTries)) return;
+  if (mode === 'manual') route.osmTries = 0;
+  clearTimeout(route.osmTimer);
+  route.osmRetryAt = null;
   route.osmLoading = true;
   route.osmFailed = null;
-  if ($('dlgCps').open) renderRoadStatus();
+  renderRoadStatus();
   try {
     const elements = await OSM.fetchRoadData(route.path);
     route.osm = { v: OSM_VERSION, at: Date.now(), ...OSM.analyse(buildGeom(route.path), elements, CP.manoeuvres(buildGeom(route.path), route.steps)) };
+    route.osmTries = 0;
     if (route === state.route) {
       persist();
       if (state.imagery) drawTicks();
-      if (state.imagery?.images.length) updateBanner(state.imagery.images[state.idx].d);
+      if (state.imagery?.images.length && !$('drive').hidden) updateBanner(state.imagery.images[state.idx].d);
     }
   } catch (err) {
     console.warn('Road details not loaded:', err.message);
     route.osmFailed = err.message || 'unknown problem';
+    route.osmTries = (route.osmTries || 0) + 1;
+    const wait = RETRY_MINS[route.osmTries - 1];
+    if (wait) {
+      route.osmRetryAt = Date.now() + wait * 60000;
+      route.osmTimer = setTimeout(() => route === state.route && loadRoadData('retry'), wait * 60000);
+    }
   } finally {
     route.osmLoading = false;
-    if ($('dlgCps').open) renderRoadStatus();
+    if (route === state.route) renderRoadStatus();
   }
 }
 
+const clock = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// Shows how the road details are doing: a short line under the route on the
+// map screen, and the full story in Checkpoints.
 function renderRoadStatus() {
   const r = state.route;
+  if (!r) return;
   const o = r.osm;
-  $('osmStatus').textContent = r.osmLoading
-    ? 'Fetching road details from OpenStreetMap…'
-    : o
-    ? `Found on OpenStreetMap for this route — stretches with lane arrows: ${o.lanes.length} · ` +
-      `speed-limit stretches: ${o.limits.length} · lights, crossings and signs: ${o.spots.length}.`
-    : r.osmFailed
-    ? "Couldn't get road details from OpenStreetMap just now, so lane arrows and speed limits are off (everything else works). " +
-      `Try Refresh later. Details: ${r.osmFailed}`
-    : 'Not fetched yet.';
+  const found = o
+    ? `lane arrows: ${o.lanes.length} stretches · speed limits: ${o.limits.length} · lights, crossings and signs: ${o.spots.length}`
+    : '';
+  const tries = r.osmTries || 0;
+  let short;
+  let long;
+  if (r.osmLoading) {
+    short = 'Road details: fetching from OpenStreetMap (can take up to a minute)…';
+    long = 'Fetching road details from OpenStreetMap… This can take up to a minute.';
+  } else if (r.osmFailed) {
+    const keep = o ? ' Using the details fetched earlier until then.' : ' Lane arrows and speed limits are off until then; everything else works.';
+    if (r.osmRetryAt) {
+      short = `Road details: OpenStreetMap is busy. Trying again by itself at ${clock(r.osmRetryAt)} (try ${tries + 1} of ${RETRY_MINS.length + 1}).`;
+      long = `Couldn't get road details just now. Trying again by itself at ${clock(r.osmRetryAt)} (try ${tries + 1} of ${RETRY_MINS.length + 1}).${keep}`;
+    } else {
+      short = `Road details: couldn't get them after ${tries} tries. Try again later.`;
+      long = `Couldn't get road details after ${tries} tries, so it has stopped trying by itself. Press Refresh to try again later.${keep}`;
+    }
+    long += ` Details: ${r.osmFailed}`;
+  } else if (o) {
+    short = `Road details ready: ${found}.`;
+    long = `Found on OpenStreetMap for this route — ${found}.`;
+  } else {
+    short = '';
+    long = 'Not fetched yet.';
+  }
+  $('roadState').textContent = short;
+  $('btnRoadRetry').hidden = !(r.osmFailed && !r.osmLoading);
+  $('osmStatus').textContent = long;
   const stretches = o ? laneStretches() : [];
   $('laneGo').innerHTML = stretches.length
     ? '<span class="small">Lane arrows (green on the slider):</span> ' +
@@ -1137,8 +1185,7 @@ function refreshTips() {
     drawTicks();
     show(state.idx);
   }
-  loadRoadData(true);
-  renderRoadStatus();
+  loadRoadData('manual');
 }
 
 function laneAction(e) {
@@ -1224,6 +1271,7 @@ function wire() {
   $('btnCps').onclick = () => (stop(), renderCheckpointList(), renderRoadStatus(), $('dlgCps').showModal());
   $('cpList').onclick = checkpointAction;
   $('laneGo').onclick = laneAction;
+  $('btnRoadRetry').onclick = () => loadRoadData('manual');
   $('cpCard').onclick = (e) => e.target.id !== 'cpEdit' && $('cpCard').classList.toggle('open');
   $('cpEdit').onclick = () => openPin(state.route.checkpoints.find((c) => c.id === $('cpCard').dataset.id));
   $('dlgPin').addEventListener('close', closePin);

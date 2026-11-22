@@ -15,7 +15,7 @@ const SERVERS = [
   'https://overpass.kumi.systems/api/interpreter',
 ];
 const ROADS =
-  'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|' +
+  'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|' +
   'motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
 const SPOTS = 'traffic_signals|crossing|give_way|stop|mini_roundabout|speed_camera';
 
@@ -71,40 +71,63 @@ export function buildQuery(path) {
   );
 }
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const hostOf = (url) => new URL(url).host;
 
-// Asks each server in turn, and goes round twice if they're all busy.
-// The error says what went wrong, so it can be shown in Checkpoints.
+// One server, one try. Resolves with OpenStreetMap's answer, or throws a
+// short reason. `cancel` stops it early (another server already answered).
+async function ask(url, body, ms, cancel) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  const onCancel = () => stop.abort();
+  cancel?.addEventListener('abort', onCancel);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      body,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: stop.signal,
+    });
+    if (!res.ok) throw new Error(res.status === 429 ? 'busy (429)' : res.status === 504 ? 'timed out (504)' : `error ${res.status}`);
+    const data = await res.json();
+    // A server that ran out of time can still answer "200" with a note.
+    if (data.remark && /timed out|runtime error|out of memory/i.test(data.remark)) throw new Error('ran out of time');
+    return data.elements || [];
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('no answer');
+    throw new Error(err.message === 'Failed to fetch' ? "couldn't connect" : err.message);
+  } finally {
+    clearTimeout(timer);
+    cancel?.removeEventListener('abort', onCancel);
+  }
+}
+
+// Asks the main server first. If that fails, asks all the backups at once
+// and takes the first good answer. Gives up within about a minute; the error
+// says what each server did, so it can be shown in Checkpoints.
 export async function fetchRoadData(path) {
   const body = 'data=' + encodeURIComponent(buildQuery(path));
+  const [main, ...backups] = SERVERS;
   const problems = [];
-  for (let round = 0; round < 2; round++) {
-    for (const url of SERVERS) {
-      const stop = new AbortController();
-      const timer = setTimeout(() => stop.abort(), 45000);
-      const host = new URL(url).host;
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          body,
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          signal: stop.signal,
-        });
-        if (!res.ok) throw new Error(res.status === 429 ? 'busy (429)' : res.status === 504 ? 'timed out (504)' : `error ${res.status}`);
-        const data = await res.json();
-        // A server that ran out of time can still answer "200" with a note.
-        if (data.remark && /timed out|runtime error|out of memory/i.test(data.remark)) throw new Error('ran out of time');
-        return data.elements || [];
-      } catch (err) {
-        const why = err.name === 'AbortError' ? 'no answer' : err.message === 'Failed to fetch' ? "couldn't connect" : err.message;
-        problems.push(`${host}: ${why}`);
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    if (round === 0) await wait(3000);
+  try {
+    return await ask(main, body, 30000);
+  } catch (err) {
+    problems.push(`${hostOf(main)}: ${err.message}`);
   }
-  throw new Error(problems.slice(0, SERVERS.length).join('; '));
+  const cancel = new AbortController();
+  try {
+    const answer = await Promise.any(
+      backups.map((url) =>
+        ask(url, body, 30000, cancel.signal).catch((err) => {
+          problems.push(`${hostOf(url)}: ${err.message}`);
+          throw err;
+        })
+      )
+    );
+    cancel.abort(); // the others aren't needed now
+    return answer;
+  } catch {
+    throw new Error(problems.join('; '));
+  }
 }
 
 // "30 mph" -> 30. Plain numbers are km/h.
