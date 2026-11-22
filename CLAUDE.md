@@ -33,9 +33,15 @@ Read this first, then `route-rehearser-HANDOVER.md` (the original plan, plus a "
 - The cloud session **cannot** reach overpass-api.de, so OpenStreetMap results must be checked by Luke.
 - Headless Chromium here has no WebGL, so the tilted vector mini-map can't be seen in screenshots.
 
-## Open items (as of 18 Nov 2026, after Round 5)
+## Open items (as of 22 Nov 2026, after Round 5.4)
 
-- Address suggestions confirmed working (18 Nov). Road details mostly said "couldn't reach OpenStreetMap". Round 5.1 switched `js/osm.js` from one heavy `around:` line query to small bounding boxes along the route, added more servers and a retry, and shows the real error in Checkpoints. Luke confirmed it works (B&Q route: 5 lane stretches, 5 limits, 11 spots) but took over a minute; offered to race servers in parallel. Round 5.2 added green lane-arrow bars on the slider and Go buttons in Checkpoints. Round 5.3: Luke spotted the wrong lanes lit before "Slight left onto Spytty Rd" (bend too gentle to measure); lanes now follow Google's instruction near the stretch end (`moveTurn` in `js/osm.js`), and OSM_VERSION 2 makes saved routes re-fetch road details. Round 5.4 (22 Nov): Overpass kept failing (502 on overpass-api.de, mirrors timing out) though queries are small (4-mile route = 15 boxes). Now: road details fetch as soon as a route is shown (status line + Try again under the route), main server first (30 s) then the backups in parallel, auto-retry after 2, 5 and 10 min (4 tries total) then stop; `service` roads dropped from the query.
-- Luke created the private `route-rehearser-data` repo (18 Nov). PC connected and verified (routes.json read back via the data repo). Phone not set up yet; Luke will come back to it (needs a second token).
-- Round 5 built the **random route generator** and **cloud saving** (GitHub). Waiting on Luke to connect both devices and say how the random routes feel (they can include short in-and-out spurs where a random spot lands on a side road).
-- Later ideas: quiz mode, a tricky-junction drill, moving Pages to `main`, an optional passcode screen.
+- **Working and confirmed by Luke:** address suggestions; cloud saving on the PC (routes.json checked in the data repo); road details from OpenStreetMap (e.g. B&Q route: 5 lane stretches, 5 limits, 11 spots); the Round 5.4 retry behaviour ("that's better").
+- **Road details history:** Overpass is often busy (502 from overpass-api.de, mirrors timing out). Round 5.1 switched to small bounding boxes along the route (a 4-mile route is about 15 boxes). 5.2 added green lane bars on the slider and jump buttons in Checkpoints. 5.3 made lanes follow Google's instruction at gentle forks (`moveTurn`; OSM_VERSION 2 re-fetches older saved data). 5.4 fetches as soon as a route is shown (status line and Try again under the route), asks the main server first (30 s) then the backups in parallel, retries by itself after 2, 5 and 10 minutes (4 tries), then stops. `service` roads are no longer in the query. Still offered and not done: asking all servers at once from the start.
+- **Phone cloud saving:** not set up. Luke will come back to it. He needs a second fine-grained token (only route-rehearser-data, Contents: Read and write), entered in Routes → Cloud saving on the phone.
+- **Random routes:** built in Round 5. Luke hasn't said how they feel yet. They can include short in-and-out spurs where a random spot lands on a side road.
+- **Later ideas:** quiz mode, a tricky-junction drill (Luke has a tricky roundabout on his station → home route), moving Pages to `main`, an optional passcode screen.
+
+## Checking things here
+
+- The data repo `lukesherrell-arch/route-rehearser-data` can be added with `add_repo` (read) and cloned to read `routes.json`, e.g. to check what was saved or what OSM found. Never copy its contents into this public repo.
+- To test OSM behaviour, fake the Overpass hosts with Playwright's `page.route` (overpass-api.de, overpass.private.coffee, maps.mail.ru, overpass.kumi.systems) and send CORS headers.
