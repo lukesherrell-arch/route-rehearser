@@ -12,7 +12,7 @@ import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 import * as GPX from './gpx.js';
 
-const VERSION = 'Round 6.1 (Street View from your side of the road) · 28 Dec 2026';
+const VERSION = 'Round 6.2 (older photos from your side of the road, any age) · 28 Dec 2026';
 
 // Every Newport (Gwent) driving test starts and finishes here.
 // The spot is where Google puts the address on Stephenson Street (NP19 4XH);

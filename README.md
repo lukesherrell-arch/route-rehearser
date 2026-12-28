@@ -48,6 +48,9 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - Where Google's newest photos were taken driving the other way, the app now uses Google's older photos from the left-hand side, if they're from the last 6 years (`maxAgeYears` in `js/imagery.js`). It also searches from a spot 3 m left of the route line. On the test centre route this cut other-side photos from about 25% to 5%, for about 5 extra seconds of loading (look-ups are free).
 - Where there's still only an other-side photo, the image line says "taken from the other side of the road".
 
+## Round 6.2
+- No age limit on the older photos any more: the newest photo from our side is used, however old (up to 12 dates checked per spot). Old ones get the usual "old picture" warning. On the test centre route, other-side photos fell from 52 to 10, none in a stretch longer than about 20 m.
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons

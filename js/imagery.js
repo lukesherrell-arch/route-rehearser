@@ -20,8 +20,7 @@ export const SETTINGS = {
   lookLeft: 3,
   wrongSide: 1.5, // further right than this = photo taken from the other side of the road
   preferWindow: 8, // drop an other-side photo if one from our side is this close along the route
-  maxAgeYears: 6, // an older photo from our side is used instead, if it's no older than this
-  tryOlder: 4, // how many older photos to check at each spot
+  tryOlder: 12, // how many older photos to check at each spot, newest first
   window: 60, // only match an image to the route within this distance of where we looked
   gapMin: 50, // a stretch longer than this with no image is marked as a gap
   fillFrom: 25, // try to fill holes bigger than this by following Google's links
@@ -98,17 +97,16 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
 
   // Pass 3: Google often has older photos at the same spot, taken driving the
   // other way. Where the newest photo is from the other side of the road, use
-  // the newest older one from our side, if it isn't too old.
-  const now = new Date();
-  const oldest = `${now.getFullYear() - s.maxAgeYears}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  // the newest older one from our side, however old (the image line warns
+  // when a picture is old).
   const swap = new Map();
   await pool(
     list.filter((img) => img.side > s.wrongSide && img.times?.length),
     s.concurrency,
     async (img) => {
       const older = img.times
-        .filter((t) => t.date && t.date >= oldest && !found.has(t.pano))
-        .sort((a, b) => (a.date < b.date ? 1 : -1))
+        .filter((t) => !found.has(t.pano))
+        .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
         .slice(0, s.tryOlder);
       for (const t of older) {
         const alt = await lookupById(t.pano).catch(() => null);

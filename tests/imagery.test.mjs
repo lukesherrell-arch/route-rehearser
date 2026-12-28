@@ -99,6 +99,12 @@ test('imagery: prefers photos from our side of the road, using older ones if nee
   assert.ok(images.length >= 18, `${images.length} images`);
   assert.ok(images.every((i) => i.pano.startsWith('O')), images.map((i) => i.pano).join(' '));
 
+  // Only a very old photo from our side: still better than the other side.
+  for (const v of panos.values()) if (v.times) v.times = v.times.filter((t) => t.pano.startsWith('A'));
+  for (let e = 0; e <= 200; e += 10) panos.set(`A${e}`, { pano: `A${e}`, ...at(e, 2), date: '2009-01', links: [] });
+  const old = await buildImageList(road, { lookupNear, lookupById });
+  assert.ok(old.images.every((i) => i.pano.startsWith('A')), old.images.map((i) => i.pano).join(' '));
+
   // No older photo from our side: keeps the other-side ones rather than leave a gap.
   for (const v of panos.values()) if (v.times) v.times = [];
   const again = await buildImageList(road, { lookupNear, lookupById });
