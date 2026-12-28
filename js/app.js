@@ -12,7 +12,7 @@ import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 import * as GPX from './gpx.js';
 
-const VERSION = 'Round 6.3 (no side-street photos, loop routes fully covered, pop-up only for your own pins) · 28 Dec 2026';
+const VERSION = 'Round 6.4 (photos chosen by which way the Google car was driving) · 28 Dec 2026';
 
 // Every Newport (Gwent) driving test starts and finishes here.
 // The spot is where Google puts the address on Stephenson Street (NP19 4XH);
@@ -71,7 +71,7 @@ function renderUsage() {
   const m = thisMonth();
   const show = store.getSettings().showUsage;
   $('usageStrip').textContent = show
-    ? 'This month: ' +
+    ? `${new Date().toLocaleDateString('en-GB', { month: 'long' })}, this device: ` +
       ['streetview', 'maps', 'routes']
         .map((k) => `${METERS[k].short} ${(m[k] || 0).toLocaleString()}/${METERS[k].free / 1000}k`)
         .join(' · ')
@@ -1082,7 +1082,7 @@ function show(i) {
   count('steps');
   const date = monthName(img.date);
   const years = img.date ? (Date.now() - new Date(`${img.date}-01`).getTime()) / 3.156e10 : 0;
-  const farSide = img.side > IMG.wrongSide ? ' · taken from the other side of the road' : '';
+  const farSide = img.way === -1 ? ' · taken from the other side of the road' : '';
   $('imgDate').textContent = (date ? `Image: ${date}` + (years >= 4 ? ' – old picture, the road may have changed' : '') : '') + farSide;
   $('imgDate').classList.toggle('old', years >= 4);
   if (state.route.id) store.setPos(state.route.id, img.d);

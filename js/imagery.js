@@ -3,7 +3,8 @@
 // logic can be tested without Google.
 //
 // lookupNear(latLng, radius) and lookupById(panoId) both resolve to
-//   { pano, lat, lng, date, links: [{ pano, heading }], times: [{ pano, date }] }  or null.
+//   { pano, lat, lng, date, car, links: [{ pano, heading }], times: [{ pano, date }] }  or null.
+// car is the way the Google car was facing when it took the photo.
 // times lists older photos Google has at the same spot.
 // These lookups are Street View *metadata*, which Google doesn't charge for.
 
@@ -18,7 +19,9 @@ export const SETTINGS = {
   // each lane. Looking from a spot this far left of the route line finds the
   // photos taken in our lane (UK, drive on left).
   lookLeft: 3,
-  wrongSide: 1.5, // further right than this = photo taken from the other side of the road
+  wrongSide: 1.5, // without the car's heading: further right than this = taken from the other side
+  carAngle: 60, // the car's heading within this of ours = driving our way (opposite = the other way)
+  oddGap: 50, // drop an odd photo only if the step it leaves is no longer than this
   preferWindow: 8, // drop an other-side photo if one from our side is this close along the route
   tryOlder: 12, // how many older photos to check at each spot, newest first
   roadAngle: 50, // a photo whose road runs further off the route's direction than this is on another road
@@ -29,14 +32,28 @@ export const SETTINGS = {
 };
 
 // Checks an image against the route. Returns it with its distance along the
-// route (d) and camera heading, or null if it isn't on our side of our road.
+// route (d), how far to the side it is (side, + = right) and which way the
+// Google car was driving (way), or null if it isn't on our road.
 export function judge(g, img, dMin, dMax, s = SETTINGS) {
   if (!img) return null;
   const pr = project(g, img, dMin, dMax);
   if (!pr) return null;
   if (pr.side > s.maxRight || pr.side < -s.maxLeft) return null;
   if (!alongRoad(g, img, pr.d, s)) return null;
-  return { ...img, d: pr.d, side: pr.side };
+  return { ...img, d: pr.d, side: pr.side, way: wayOf(g, img, pr.d, s) };
+}
+
+// Which way the Google car was facing when it took the photo, compared with
+// our direction of travel: 1 = our way (so it shows our side of the road),
+// -1 = the other way, 0 = can't tell (mid-turn). Checked a little before and
+// after, to allow for bends. Without the car's heading, falls back to how far
+// right of the route line the photo is.
+export function wayOf(g, img, d, s = SETTINGS) {
+  if (!Number.isFinite(img.car)) return (project(g, img, d - 1, d + 1)?.side ?? 0) > s.wrongSide ? -1 : 1;
+  const diffs = [d - 10, d, d + 10].map((x) => angleDiff(img.car, headingAt(g, Math.max(0, x))));
+  if (Math.min(...diffs) <= s.carAngle) return 1;
+  if (Math.min(...diffs) >= 180 - s.carAngle) return -1;
+  return 0;
 }
 
 // Google links each photo to the next ones along its own road. If none of
@@ -68,14 +85,20 @@ async function pool(items, n, fn, onEach) {
 
 export async function buildImageList(g, { lookupNear, lookupById, onProgress }, s = SETTINGS) {
   const samples = sampleDistances(g, s.step);
+  // The same photo is often asked for more than once; ask Google only once.
+  const cache = new Map();
+  const byId = (id) => {
+    if (!cache.has(id)) cache.set(id, lookupById(id).catch(() => null));
+    return cache.get(id);
+  };
   // Judged images by pano id. A route that comes back along the same road
   // (a loop, or an in-and-out spur) can use a photo again further along.
   const found = new Map(); // pano id -> [judged image, ...]
   const used = (pano, d) => (found.get(pano) || []).some((x) => Math.abs(x.d - d) < 40);
   const keep = (img) => found.set(img.pano, [...(found.get(img.pano) || []), img]);
-  const all = () => [...found.values()].flat();
 
-  // Pass 1: nearest image to every sample point.
+  // Pass 1: nearest image to every sample point, looking from where a driver
+  // sits (just left of the route line).
   await pool(
     samples,
     s.concurrency,
@@ -85,18 +108,18 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
       const ok = judge(g, img, d - s.window, d + s.window, s);
       if (ok && !used(ok.pano, ok.d)) keep(ok);
     },
-    (done, total) => onProgress?.(done, total)
+    (done, total) => onProgress?.(0.8 * done, total)
   );
-
-  let list = tidy(all(), s);
+  let list = tidy([...found.values()].flat(), s);
 
   // Pass 2: where there's a hole, follow Google's own links from the image
-  // before it, choosing the link that points most along the route.
-  const filled = [];
-  for (let i = 0; i <= list.length; i++) {
-    const prev = list[i - 1];
-    const nextD = i < list.length ? list[i].d : g.total;
-    if (prev && nextD - prev.d > s.fillFrom) {
+  // before it (the same drive by the Google car), along the route.
+  const fillHoles = async () => {
+    const filled = [];
+    for (let i = 0; i <= list.length; i++) {
+      const prev = list[i - 1];
+      const nextD = i < list.length ? list[i].d : g.total;
+      if (!prev || nextD - prev.d <= s.fillFrom) continue;
       let cur = prev;
       for (let k = 0; k < 15; k++) {
         const want = headingAt(g, cur.d);
@@ -104,58 +127,108 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
           .filter((l) => l.pano && angleDiff(l.heading, want) < 60 && !used(l.pano, cur.d))
           .sort((a, b) => angleDiff(a.heading, want) - angleDiff(b.heading, want))[0];
         if (!link) break;
-        const img = await lookupById(link.pano).catch(() => null);
-        const ok = judge(g, img, cur.d - 5, cur.d + 60, s);
+        const ok = judge(g, await byId(link.pano), cur.d - 5, cur.d + 60, s);
         if (!ok || ok.d <= cur.d + 2 || ok.d >= nextD - 3) break;
         keep(ok);
         filled.push(ok);
         cur = ok;
       }
     }
-  }
-  if (filled.length) list = tidy([...list, ...filled], s);
+    if (filled.length) list = tidy([...list, ...filled], s);
+  };
+  await fillHoles();
 
-  // Pass 3: Google often has older photos at the same spot, taken driving the
-  // other way. Where the newest photo is from the other side of the road, use
-  // the newest older one from our side, however old (the image line warns
-  // when a picture is old).
+  // Pass 3: where the newest photo was taken by a car driving the other way
+  // (so it shows the other side of the road), use an older photo from the
+  // same spot taken driving our way. Newest first, but keep to the same
+  // year as the photo before where possible, so stepping doesn't keep
+  // flicking between years. However old (the image line warns when it is).
+  const stretches = [];
+  list.forEach((img, i) => {
+    if (img.way !== -1 || !img.times?.length) return;
+    const last = stretches[stretches.length - 1];
+    if (last && last.end === i - 1) (last.items.push(img), (last.end = i));
+    else stretches.push({ items: [img], end: i });
+  });
   const swap = new Map();
-  await pool(
-    list.filter((img) => img.side > s.wrongSide && img.times?.length),
-    s.concurrency,
-    async (img) => {
+  const ticks = stretches.length || 1;
+  await pool(stretches, s.concurrency, async ({ items }) => {
+    let prevDate = null;
+    for (const img of items) {
       const older = img.times
         .filter((t) => !used(t.pano, img.d))
-        .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+        .sort((a, b) => (b.date === prevDate) - (a.date === prevDate) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
         .slice(0, s.tryOlder);
       for (const t of older) {
-        const alt = await lookupById(t.pano).catch(() => null);
-        const ok = judge(g, alt, img.d - 15, img.d + 15, s);
-        if (ok && ok.side <= s.wrongSide) {
+        const ok = judge(g, await byId(t.pano), img.d - 15, img.d + 15, s);
+        if (ok && ok.way === 1) {
           swap.set(img, ok);
-          return;
+          prevDate = ok.date;
+          break;
         }
       }
     }
-  );
+  }, (done) => onProgress?.(0.8 + (0.2 * done) / ticks, 1));
+  onProgress?.(1, 1);
   if (swap.size) list = tidy(list.map((img) => swap.get(img) || img), s);
+
+  // Pass 4: drop single odd photos (years apart from the ones either side,
+  // or well off to one side of them), then fill any hole that leaves.
+  const before = list.length;
+  list = dropOddOnes(list, s);
+  if (list.length < before) await fillHoles();
 
   for (const img of list) img.heading = headingAt(g, img.d);
   return { images: list, gaps: findGaps(list, g.total, s.gapMin) };
 }
 
+const year = (img) => (img.date ? Number(img.date.slice(0, 4)) + (Number(img.date.slice(5, 7)) || 6) / 12 : null);
+
+// A photo between two that agree with each other but not with it: from a
+// different year, or several metres off to the side. Stepping through it
+// looks like a jump, so leave it out if the step it leaves isn't too long.
+export function dropOddOnes(list, s = SETTINGS) {
+  let out = list;
+  for (let round = 0; round < 3; round++) {
+    const keep = [];
+    let dropped = false;
+    for (let i = 0; i < out.length; i++) {
+      const a = keep[keep.length - 1];
+      const b = out[i];
+      const c = out[i + 1];
+      if (a && c && c.d - a.d <= s.oddGap) {
+        const [ya, yb, yc] = [year(a), year(b), year(c)];
+        const ab = Math.abs(yb - ya);
+        const cb = Math.abs(yb - yc);
+        const oddYear = ya && yb && yc && ab > 2 && cb > 2 && Math.abs(ya - yc) < Math.min(ab, cb) / 2;
+        const oddSide = Math.abs(a.side - c.side) < 3 && Math.abs(b.side - (a.side + c.side) / 2) > 5;
+        const oddWay = b.way < 1 && a.way === 1 && c.way === 1 && (b.way === -1 || b.date !== a.date || b.date !== c.date);
+        if (oddYear || oddSide || oddWay) {
+          dropped = true;
+          continue;
+        }
+      }
+      keep.push(b);
+    }
+    out = keep;
+    if (!dropped) break;
+  }
+  return out;
+}
+
 // Sorts by distance along the route and drops near-duplicates. Where there
-// are photos from both sides of the road, keeps the ones from our side.
+// are photos taken driving our way and the other way, keeps ours.
 function tidy(list, s = SETTINGS) {
-  const ours = list.filter((img) => img.side <= s.wrongSide).map((img) => img.d);
-  list = list.filter((img) => img.side <= s.wrongSide || !ours.some((d) => Math.abs(d - img.d) < s.preferWindow));
+  const ours = list.filter((img) => img.way !== -1).map((img) => img.d);
+  list = list.filter((img) => img.way !== -1 || !ours.some((d) => Math.abs(d - img.d) < s.preferWindow));
   list.sort((a, b) => a.d - b.d);
   const out = [];
   for (const img of list) {
     const last = out[out.length - 1];
     if (last && img.d - last.d < 3) {
-      // Keep whichever sits closer to the route line.
-      if (Math.abs(img.side) < Math.abs(last.side)) out[out.length - 1] = img;
+      // Keep the one driving our way, else whichever sits closer to the route line.
+      const better = img.way !== last.way ? img.way > last.way : Math.abs(img.side) < Math.abs(last.side);
+      if (better) out[out.length - 1] = img;
       continue;
     }
     out.push(img);

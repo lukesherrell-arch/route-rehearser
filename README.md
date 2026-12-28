@@ -56,6 +56,14 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - Loop routes and in-and-out spurs can use the same photo again further along. Before this, the last half-mile of Route 01 (back down Corporation Road) had no Street View at all; now there are no gaps.
 - The checkpoint pop-up over Street View now shows only for Luke's own pins and auto checkpoints he has edited (`edited: true`). The orange marks on the slider are unchanged.
 
+## Round 6.4 (which way the Google car was driving)
+- Each photo now carries the Google car's heading (`tiles.centerHeading`, as `car`). `wayOf` compares it with the route: our way (1), the other way (-1), or mid-turn (0). This replaces the side-of-line guess, which was fooled where Google's route line sits off the road's centre (2.1 mi on Route 01: photos on the line were really from the other lane). The side guess is still used if a photo has no heading.
+- Older photos are tried newest first, but the same year as the previous swap first, so a stretch stays in one drive. Look-ups are cached per route.
+- Pass 4 (`dropOddOnes`) leaves out a single photo that doesn't match the ones either side (years apart, 5 m+ off to one side, or the wrong way), if that leaves a step of 50 m or less, then fills any hole by following links.
+- The loading bar now covers the older-photo pass (last 20%).
+- The usage strip says which month and that it's this device only.
+- Route 01: 3 wrong-way photos of 1104, no gaps, about 55 s to load (1,650 free look-ups). The station → home route: 10 of 599.
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons

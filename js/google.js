@@ -135,6 +135,7 @@ function tidyPano(data) {
     lat: loc.latLng.lat(),
     lng: loc.latLng.lng(),
     date: data.imageDate || '',
+    car: data.tiles?.centerHeading, // the way the Google car was facing
     links: (data.links || []).map((l) => ({ pano: l.pano, heading: l.heading })),
     times: (data.time || []).map((t) => ({ pano: t.pano, date: monthOf(t) })).filter((t) => t.pano && t.pano !== loc.pano),
   };

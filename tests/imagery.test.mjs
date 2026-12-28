@@ -134,3 +134,31 @@ test('imagery: drops photos on a side street, reuses photos on a loop back', asy
   assert.ok(images.some((i) => i.d > 400), 'photos used again on the way back');
   assert.equal(gaps.length, 0, JSON.stringify(gaps));
 });
+
+test('imagery: goes by the way the Google car was driving, not just the side', async () => {
+  // Google's line is off-centre here: the newest photos (driving the other
+  // way) sit right on the line, the older ones (driving our way) 3 m left.
+  const road = buildGeom([at(0, 0), at(200, 0)]);
+  const panos = new Map();
+  const links = [{ pano: 'a', heading: 90 }, { pano: 'b', heading: 270 }];
+  for (let e = 0; e <= 200; e += 10) {
+    panos.set(`O${e}`, { pano: `O${e}`, ...at(e, 3), date: e === 100 ? '2012-07' : '2021-12', car: 90, links });
+    panos.set(`W${e}`, {
+      pano: `W${e}`, ...at(e, 0.3), date: '2023-09', car: 270, links,
+      times: [{ pano: `O${e}`, date: e === 100 ? '2012-07' : '2021-12' }],
+    });
+  }
+  const lookupNear = async (p, radius) => {
+    let best = null;
+    for (const v of panos.values()) {
+      if (!v.pano.startsWith('W')) continue;
+      const dist = haversine(p, v);
+      if (dist <= radius && (!best || dist < best.dist)) best = { dist, v };
+    }
+    return best ? { ...best.v } : null;
+  };
+  const lookupById = async (id) => (panos.has(id) ? { ...panos.get(id) } : null);
+  const { images } = await buildImageList(road, { lookupNear, lookupById });
+  assert.ok(images.every((i) => i.pano.startsWith('O') && i.way === 1), images.map((i) => i.pano).join(' '));
+  assert.ok(!images.some((i) => i.pano === 'O100'), 'the lone 2012 photo between 2021 ones is left out');
+});
