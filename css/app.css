@@ -58,7 +58,8 @@ main { flex: 1; min-height: 0; display: flex; }
 .view[hidden] { display: none; }
 
 .form { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 8px 12px; }
-@media (min-width: 720px) { .form { grid-template-columns: 1fr 1fr auto auto; } }
+@media (min-width: 720px) { .form { grid-template-columns: 1fr 1fr auto; } }
+.formbtns { flex-wrap: wrap; }
 
 .mapwrap { position: relative; flex: 1; min-height: 200px; }
 #map { position: absolute; inset: 0; background: #dfe5ea; }

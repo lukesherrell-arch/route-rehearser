@@ -10,8 +10,18 @@ import * as OSM from './osm.js';
 import * as U from './units.js';
 import * as Cloud from './cloud.js';
 import * as RND from './random.js';
+import * as GPX from './gpx.js';
 
-const VERSION = 'Round 5.4 (road details fetched early, retried by itself) · 18 Nov 2026';
+const VERSION = 'Round 6 (test centre button, GPX/KML route files) · 28 Dec 2026';
+
+// Every Newport (Gwent) driving test starts and finishes here.
+// The spot is where Google puts the address on Stephenson Street (NP19 4XH);
+// Move start / Move end adjust it on a route.
+const TEST_CENTRE = {
+  label: 'Newport (Gwent) test centre',
+  point: { lat: 51.5698, lng: -2.9743 },
+};
+const tcPoint = (text) => (text.trim() === TEST_CENTRE.label ? TEST_CENTRE.point : null);
 import { METERS, count, thisMonth, thisSession, onChange } from './usage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +39,7 @@ const state = {
   editing: null, // checkpoint open in the pin dialog
   line: null,
   markers: [],
+  trackLine: null, // a route file's own track, drawn as grey dashes
   tapMode: null, // 'via' | 'start' | 'end' | 'random': what the next tap on the map sets
   random: null, // settings of the last random route, for "Another"
   randStart: null, // start spot picked on the map for a random route
@@ -87,14 +98,16 @@ async function findRoute(e) {
   const to = $('to').value.trim();
   if (!from || !to || !state.map) return;
   const keep = state.route && state.route.from === from && state.route.to === to;
+  if (from === to && !(keep && state.route.vias.length))
+    return toast('Start and finish are the same. For a loop, use 🎲 Random, or set a different "To" and add via points.', 6000);
   await recompute({
     id: keep ? state.route.id : null,
     name: keep ? state.route.name : '',
     from,
     to,
     vias: keep ? state.route.vias : [],
-    fromPoint: keep ? state.route.fromPoint : null,
-    toPoint: keep ? state.route.toPoint : null,
+    fromPoint: (keep && state.route.fromPoint) || tcPoint(from),
+    toPoint: (keep && state.route.toPoint) || tcPoint(to),
     avoidMotorways: keep ? !!state.route.avoidMotorways : false,
   });
 }
@@ -153,7 +166,20 @@ function updateSummary() {
 function drawRoute() {
   const { map, route } = state;
   state.line?.setMap(null);
+  state.trackLine?.setMap(null);
   state.markers.forEach((m) => m.setMap(null));
+  // A route from a file: its own track as grey dashes, to compare with
+  // Google's blue line.
+  state.trackLine = route.track
+    ? new G.lib.Polyline({
+        map,
+        path: route.track,
+        strokeOpacity: 0,
+        clickable: false,
+        zIndex: 2,
+        icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9, strokeColor: '#444', scale: 3 }, offset: '0', repeat: '14px' }],
+      })
+    : null;
   state.line = new G.lib.Polyline({
     map,
     path: route.path,
@@ -161,6 +187,7 @@ function drawRoute() {
     strokeOpacity: 0.9,
     strokeWeight: 6,
     clickable: false,
+    zIndex: 1,
   });
   state.markers = route.vias.map((v, i) => {
     const m = new G.lib.Marker({ map, position: v, label: String(i + 1), draggable: true });
@@ -185,6 +212,10 @@ function drawRoute() {
 
 function renderVias() {
   const vias = state.route?.vias || [];
+  if (vias.length > 6) {
+    $('viaList').innerHTML = `<li>${vias.length} via points. Drag a numbered pin to move one.</li>`;
+    return;
+  }
   $('viaList').innerHTML = vias
     .map((_, i) => `<li>Via ${i + 1} <button type="button" data-i="${i}" aria-label="Remove via ${i + 1}">✕</button></li>`)
     .join('');
@@ -248,6 +279,7 @@ function wireSuggestions(input) {
       const id = ++latest;
       const c = state.map.getCenter?.();
       const found = await G.suggest(text, c ? { lat: c.lat(), lng: c.lng() } : null);
+      if (/^test|test cent/i.test(text)) found.unshift(TEST_CENTRE.label);
       if (id !== latest || document.activeElement !== input) return;
       list.innerHTML = found.map((t) => `<li>${esc(t)}</li>`).join('');
       list.hidden = !found.length;
@@ -277,12 +309,13 @@ const newRouteId = () => Date.now().toString(36) + Math.random().toString(36).sl
 
 function serialise(r) {
   const round = (p) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) });
+  const roundVia = (v) => (Number.isFinite(v.heading) ? { ...round(v), heading: v.heading } : round(v));
   return {
     id: r.id,
     name: r.name,
     from: r.from,
     to: r.to,
-    vias: r.vias.map(round),
+    vias: r.vias.map(roundVia),
     fromPoint: r.fromPoint ? round(r.fromPoint) : null,
     toPoint: r.toPoint ? round(r.toPoint) : null,
     path: r.path.map(round),
@@ -292,6 +325,9 @@ function serialise(r) {
     checkpoints: r.checkpoints,
     osm: r.osm || null,
     avoidMotorways: !!r.avoidMotorways,
+    track: r.track || null,
+    importKey: r.importKey || null,
+    match: r.match ?? null,
   };
 }
 
@@ -360,15 +396,136 @@ function exportRoutes() {
   toast(`Exported ${data.routes.length} route${data.routes.length === 1 ? '' : 's'}.`);
 }
 
-async function importRoutes(file) {
+// Import… takes a backup file (.json) or route files (.gpx / .kml).
+async function importFiles(files) {
+  const tracks = [];
+  for (const f of files) {
+    let text;
+    try {
+      text = await f.text();
+    } catch {
+      toast(`Couldn't read ${f.name}.`, 5000);
+      continue;
+    }
+    if (/^\s*[{[]/.test(text)) {
+      importBackup(text);
+      continue;
+    }
+    const found = GPX.parseRouteFile(text);
+    if (!found.length) {
+      toast(`${f.name}: no route found in it. Pick a GPX or KML route file, or a Route Rehearser backup.`, 6000);
+      continue;
+    }
+    const base = f.name.replace(/\.[^.]+$/, '');
+    found.forEach((t, i) => tracks.push({ ...t, name: t.name || (found.length > 1 ? `${base} ${i + 1}` : base) }));
+  }
+  if (tracks.length) await importTracks(tracks);
+}
+
+function importBackup(text) {
   try {
-    const res = store.importRoutes(JSON.parse(await file.text()));
+    const res = store.importRoutes(JSON.parse(text));
     if (!res.ok) throw new Error('storage');
     toast(`Imported: ${res.added} new, ${res.updated} updated` + (res.skipped ? `, ${res.skipped} already up to date` : '') + '.', 5000);
   } catch {
     toast("That file couldn't be imported. Pick a Route Rehearser backup (.json).", 5000);
   }
   renderRouteList();
+}
+
+// ---------- route files (GPX / KML) ----------
+
+const MAX_FILE_ROUTES = 8; // per go, so a big pack can't use up the day's route look-ups
+const MATCH_TRIES = 3;
+let importing = false;
+
+async function importTracks(tracks) {
+  if (importing || !state.map) return;
+  importing = true;
+  if (tracks.length > MAX_FILE_ROUTES) {
+    toast(`That's ${tracks.length} routes. Doing the first ${MAX_FILE_ROUTES} now; import the file again tomorrow for the rest.`, 7000);
+    tracks = tracks.slice(0, MAX_FILE_ROUTES);
+  }
+  $('dlgRoutes').open && $('dlgRoutes').close();
+  setTapMode(null);
+  showView('plan');
+  const done = [];
+  let problem = '';
+  for (const [i, t] of tracks.entries()) {
+    hint(`Matching "${t.name}" to the roads${tracks.length > 1 ? ` (${i + 1} of ${tracks.length})` : ''}…`);
+    try {
+      const r = await matchTrack(t);
+      if (r) done.push(r);
+      else problem ||= `"${t.name}" is too short to use.`;
+    } catch (err) {
+      console.error(err);
+      problem = err.safety ? err.message : `Couldn't follow "${t.name}" on Google's roads.`;
+      if (err.safety) break;
+    }
+  }
+  hint('');
+  importing = false;
+  if (!done.length) return toast(problem || "Couldn't import that file.", 7000);
+  const last = done[done.length - 1];
+  openSaved(last.id);
+  const pct = Math.round(last.match * 100);
+  toast(
+    (done.length > 1
+      ? `Imported and saved ${done.length} routes (see Routes). Showing "${last.name}". `
+      : `Imported and saved "${last.name}". `) +
+      `Google's route follows the file's track for ${pct}% of the way.` +
+      (pct < 97 ? " The grey dashes show the file's track: drag a numbered pin where the blue line differs." : '') +
+      (problem ? ` ${problem}` : ''),
+    9000
+  );
+}
+
+// Works out a Google route that follows a track, saves it and returns it.
+// Up to 3 route look-ups: after each, via points are added where Google's
+// line and the track part company.
+async function matchTrack(t) {
+  const prep = GPX.prepare(t.points);
+  if (!prep) return null;
+  const near = (p) => RND.metresBetween(p, TEST_CENTRE.point) < 150;
+  const key = `${t.name}|${t.points.length}|${t.points[0].lat.toFixed(5)},${t.points[0].lng.toFixed(5)}`;
+  const old = store.listRoutes().find((r) => r.importKey === key);
+  const round = (p) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) });
+  const base = {
+    id: old?.id || newRouteId(),
+    name: old?.name || t.name,
+    from: near(prep.start) ? TEST_CENTRE.label : 'Start of file route',
+    to: near(prep.end) ? TEST_CENTRE.label : 'End of file route',
+    fromPoint: round(prep.start),
+    toPoint: round(prep.end),
+    avoidMotorways: false,
+    track: prep.track,
+    importKey: key,
+  };
+  const forGoogle = (vias, heading = true) => vias.map((v) => (heading ? { lat: v.lat, lng: v.lng, heading: v.heading } : { lat: v.lat, lng: v.lng }));
+  let vias = prep.vias;
+  let heading = true;
+  let best = null;
+  for (let attempt = 0; attempt < MATCH_TRIES; attempt++) {
+    let r;
+    try {
+      r = await G.computeRoute({ ...base, vias: forGoogle(vias, heading) });
+    } catch (err) {
+      if (err.safety || !heading) throw err;
+      heading = false; // try once more without directions on the via points
+      r = await G.computeRoute({ ...base, vias: forGoogle(vias, heading) });
+    }
+    const cmp = GPX.compare(prep.g, buildGeom(r.path));
+    if (!best || cmp.offM < best.offM) best = { r, vias, offM: cmp.offM };
+    if (cmp.offM <= 60) break; // close enough
+    const more = GPX.addFixes(prep.g, vias, cmp.worst.slice(0, 6));
+    if (more.length === vias.length) break; // nowhere left to add one
+    vias = more;
+  }
+  const route = { ...base, ...best.r, vias: forGoogle(best.vias, heading), match: GPX.matchShare(prep.g, best.offM) };
+  const geom = buildGeom(route.path);
+  route.checkpoints = CP.mergeCheckpoints(geom, [], CP.seedCheckpoints(CP.manoeuvres(geom, route.steps)));
+  if (!store.saveRoute(serialise(route))) throw new Error("Couldn't save – this browser's storage may be full.");
+  return route;
 }
 
 function openSaved(id) {
@@ -485,7 +642,7 @@ function randomClosed() {
   if (!startText && !state.randStart) return toast('Type a start, or pick it on the map.'), openRandom();
   const opts = {
     startText,
-    startPoint: startText ? null : state.randStart,
+    startPoint: startText ? tcPoint(startText) : state.randStart,
     miles: parseFloat($('rndMiles').value) || 0,
     mins: parseFloat($('rndMins').value) || 0,
     loop: $('rndLoop').checked,
@@ -1248,6 +1405,25 @@ function wire() {
   });
 
   $('btnRandom').onclick = openRandom;
+  $('btnTC').onclick = () => {
+    // First press: start at the test centre. Second press: finish there too.
+    const box = $('from').value.trim() === TEST_CENTRE.label ? $('to') : $('from');
+    box.value = TEST_CENTRE.label;
+    (box === $('from') ? $('to') : box).focus();
+  };
+  $('btnRndTC').onclick = () => {
+    $('rndStart').value = TEST_CENTRE.label;
+    state.randStart = null;
+    $('rndPicked').textContent = '';
+  };
+  $('btnFile').onclick = () => $('importFile').click();
+  // On the PC, a route file can be dragged onto the page.
+  document.addEventListener('dragover', (e) => e.dataTransfer?.types?.includes('Files') && e.preventDefault());
+  document.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    importFiles([...e.dataTransfer.files]);
+  });
   $('btnAnother').onclick = () => state.random && makeRandom(state.random);
   $('btnRndPick').onclick = () => {
     $('dlgRandom').close();
@@ -1263,9 +1439,9 @@ function wire() {
   $('btnExport').onclick = exportRoutes;
   $('btnImport').onclick = () => $('importFile').click();
   $('importFile').onchange = (e) => {
-    const f = e.target.files?.[0];
+    const files = [...(e.target.files || [])];
     e.target.value = '';
-    if (f) importRoutes(f);
+    if (files.length) importFiles(files);
   };
   $('btnPin').onclick = () => state.imagery?.images.length && openPin(null);
   $('btnCps').onclick = () => (stop(), renderCheckpointList(), renderRoadStatus(), $('dlgCps').showModal());

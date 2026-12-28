@@ -175,6 +175,7 @@ export async function computeRoute({ from, to, vias, fromPoint, toPoint, avoidMo
   guard('routes');
   const { Route } = await google.maps.importLibrary('routes');
   count('routes');
+  if (vias.length > 10) count('routesPro');
   const req = {
     origin: fromPoint || from,
     destination: toPoint || to,
@@ -187,7 +188,12 @@ export async function computeRoute({ from, to, vias, fromPoint, toPoint, avoidMo
   // Learners may only use motorways with an approved instructor in a dual-control car.
   if (avoidMotorways) req.routeModifiers = { avoidHighways: true };
   if (vias.length) {
-    req.intermediates = vias.map((v) => ({ location: { lat: v.lat, lng: v.lng }, via: true }));
+    // A heading (from a route file's track) tells Google which way to pass
+    // the spot, so it picks the right side of a dual carriageway.
+    req.intermediates = vias.map((v) => ({
+      location: Number.isFinite(v.heading) ? { lat: v.lat, lng: v.lng, heading: v.heading } : { lat: v.lat, lng: v.lng },
+      via: true,
+    }));
   }
   const { routes } = await Route.computeRoutes(req);
   const r = routes?.[0];

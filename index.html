@@ -27,8 +27,12 @@
       <form id="routeForm" class="form">
         <div class="field"><input id="from" placeholder="From, e.g. Newport railway station" autocomplete="off" required><ul class="suggest" hidden></ul></div>
         <div class="field"><input id="to" placeholder="To, e.g. Tesco Spytty" autocomplete="off" required><ul class="suggest" hidden></ul></div>
-        <button type="submit" class="primary">Find route</button>
-        <button id="btnRandom" type="button" title="Make a random practice route around an area">🎲 Random</button>
+        <div class="row formbtns">
+          <button type="submit" class="primary">Find route</button>
+          <button id="btnTC" type="button" title="Start at the Newport test centre. Press again to finish there too.">🏁 Test centre</button>
+          <button id="btnRandom" type="button" title="Make a random practice route around an area">🎲 Random</button>
+          <button id="btnFile" type="button" title="Open a GPX or KML route file (you can also drag one onto the page)">📂 Route file</button>
+        </div>
       </form>
       <div class="mapwrap">
         <div id="map"></div>
@@ -136,12 +140,12 @@
       <button id="btnCloudSync" type="button">Sync now</button>
       <button id="btnCloudOff" type="button">Disconnect</button>
     </div>
-    <h3>Backup file</h3>
-    <p class="small">Export makes a file with every route; Import adds routes from one.</p>
+    <h3>Backup and route files</h3>
+    <p class="small">Export makes a backup file with every route. Import adds routes from a backup, or from GPX / KML route files (e.g. from a route pack or a GPS app).</p>
     <div class="row">
       <button id="btnExport" type="button">Export all</button>
       <button id="btnImport" type="button">Import…</button>
-      <input id="importFile" type="file" accept=".json,application/json" hidden>
+      <input id="importFile" type="file" multiple hidden>
     </div>
     <form method="dialog"><button>Close</button></form>
   </dialog>
@@ -153,7 +157,7 @@
       <label>Start
         <div class="field"><input id="rndStart" placeholder="e.g. Newport railway station" autocomplete="off"><ul class="suggest" hidden></ul></div>
       </label>
-      <div class="row"><button id="btnRndPick" type="button">Pick start on map</button> <span id="rndPicked" class="small"></span></div>
+      <div class="row"><button id="btnRndTC" type="button">🏁 Test centre</button> <button id="btnRndPick" type="button">Pick start on map</button> <span id="rndPicked" class="small"></span></div>
       <div class="row">
         <label class="grow">Up to (miles away) <input id="rndMiles" type="number" min="0.3" max="30" step="0.1" value="2" inputmode="decimal"></label>
         <label class="grow">About (minutes) <input id="rndMins" type="number" min="5" max="120" step="1" placeholder="any" inputmode="numeric"></label>
@@ -220,6 +224,8 @@
       <li>Grey on the slider = no Street View there, so it skips that bit. Orange marks = checkpoints. Green bars = where lane arrows show in the green banner (only on roads OpenStreetMap has them for).</li>
       <li>The green banner shows the next manoeuvre and which lane. The map follows you like a sat-nav.</li>
       <li>Checkpoints are added automatically at each junction with a tip. Use <b>📍 Pin here</b> to add your own (box junctions, tricky bits).</li>
+      <li><b>🏁 Test centre</b> puts the Newport test centre (Stephenson Street) in <b>From</b>. Press it again to put it in <b>To</b> as well. In <b>🎲 Random</b> it sets the start: about 40 minutes, finishing back at the start, is like a real test.</li>
+      <li><b>📂 Route file</b> opens a GPX or KML file (from a route pack or a GPS app); on the PC you can also drag the file onto the page. The app finds a Google route that follows the file's track, using up to 3 route look-ups per route, and saves it. The file's own track shows as <b>grey dashes</b> under the blue line: if they differ somewhere, drag the nearest numbered pin onto the right road.</li>
       <li><b>🎲 Random</b> makes a practice route round an area: give a start, how far out (miles) and/or about how long (minutes). <b>🎲 Another</b> makes a different one with the same settings. Save the ones you like.</li>
       <li>Routes are saved on this device. To share them between your PC and phone, set up <b>cloud saving</b> (below) once on each.</li>
       <li>On a wide screen the <b>sat-nav</b> sits beside the picture. ⤡ makes it small; click the small map to bring it back.</li>

@@ -7,6 +7,9 @@ export const METERS = {
   streetview: { label: 'Street View loads', short: 'Street View', free: 5000, billed: true },
   maps: { label: 'Map loads', short: 'Maps', free: 10000, billed: true },
   routes: { label: 'Routes worked out', short: 'Routes', free: 10000, billed: true },
+  // Google bills a route with 11 or more via points at a higher rate, with a
+  // smaller free allowance (route files use up to 25). Also counted in "routes".
+  routesPro: { label: 'Routes with 11+ via points', short: 'Routes 11+', free: 5000, billed: true },
   places: { label: 'Address suggestions', short: 'Suggestions', free: 10000, billed: true },
   metadata: { label: 'Image look-ups', free: null, billed: false },
 };

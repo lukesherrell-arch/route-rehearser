@@ -33,11 +33,12 @@ Read this first, then `route-rehearser-HANDOVER.md` (the original plan, plus a "
 - The cloud session **cannot** reach overpass-api.de, so OpenStreetMap results must be checked by Luke.
 - Headless Chromium here has no WebGL, so the tilted vector mini-map can't be seen in screenshots.
 
-## Open items (as of 22 Nov 2026, after Round 5.4)
+## Open items (as of 28 Dec 2026, after Round 6)
 
 - **Working and confirmed by Luke:** address suggestions; cloud saving on the PC (routes.json checked in the data repo); road details from OpenStreetMap (e.g. B&Q route: 5 lane stretches, 5 limits, 11 spots); the Round 5.4 retry behaviour ("that's better").
 - **Road details history:** Overpass is often busy (502 from overpass-api.de, mirrors timing out). Round 5.1 switched to small bounding boxes along the route (a 4-mile route is about 15 boxes). 5.2 added green lane bars on the slider and jump buttons in Checkpoints. 5.3 made lanes follow Google's instruction at gentle forks (`moveTurn`; OSM_VERSION 2 re-fetches older saved data). 5.4 fetches as soon as a route is shown (status line and Try again under the route), asks the main server first (30 s) then the backups in parallel, retries by itself after 2, 5 and 10 minutes (4 tries), then stops. `service` roads are no longer in the query. Still offered and not done: asking all servers at once from the start.
 - **Phone cloud saving:** not set up. Luke will come back to it. He needs a second fine-grained token (only route-rehearser-data, Contents: Read and write), entered in Routes → Cloud saving on the phone.
+- **Round 6 (not yet tested by Luke):** 🏁 Test centre button (point from Google's geocode of the NP19 4XH address, 51.5698,-2.9743 on Stephenson St; Luke may want it nudged) and GPX/KML import (`js/gpx.js`). Checked here with synthetic noisy tracks made from Google routes: 100% and 99% match in 2 route calls each. Real route-pack files not tried yet. Never put route-pack contents in this repo (copyright, and they're Luke's).
 - **Random routes:** built in Round 5. Luke hasn't said how they feel yet. They can include short in-and-out spurs where a random spot lands on a side road.
 - **Later ideas:** quiz mode, a tricky-junction drill (Luke has a tricky roundabout on his station → home route), moving Pages to `main`, an optional passcode screen.
 

@@ -39,6 +39,11 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - Lane arrows follow Google's instruction at gentle forks ("Slight left").
 - Road details are fetched as soon as a route is shown, with a status line under it. If OpenStreetMap is busy it tries again by itself after 2, 5 and 10 minutes, then stops and offers "Try again".
 
+## Round 6 (test centre, route files)
+- **🏁 Test centre:** puts the Newport (Gwent) test centre (Stephenson Street, NP19 4XH) in From, and in To on a second press. Also a start button in 🎲 Random (no extra route call). Typing "test" offers it as a suggestion.
+- **📂 Route file / Import…:** reads GPX (tracks, routes or waypoints) and KML (lines, gx:Track or pins); drag-and-drop on the PC too. `js/gpx.js` picks up to 18 via points in the middle of straight-ish stretches (with the track's heading, so dual carriageways go the right way), then up to 2 more route calls add vias where Google's line and the track part (max 25). Saved automatically, with the track kept as grey dashes on the map and a "follows the track for N%" figure. Up to 8 routes per import; re-importing the same file updates rather than duplicates.
+- Usage now also counts routes with 11+ via points (Google bills those as "Routes Pro", 5,000 free a month).
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons
@@ -50,6 +55,7 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - `js/units.js` — yards/miles or metres/km
 - `js/cloud.js` — cloud saving to a private GitHub repository (merge rules are tested)
 - `js/random.js` — random route maths
+- `js/gpx.js` — reading GPX/KML route files and choosing via points to follow them
 - `js/config.js` — the Google key (restricted to this site)
 
 Tests (no Google needed): `node --test tests/*.test.mjs`
