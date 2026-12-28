@@ -118,6 +118,13 @@ async function service() {
   return svc;
 }
 
+// Older photos at the same spot come with a date whose name Google doesn't
+// publish, so take whichever value is a date. "YYYY-MM", or '' if none.
+function monthOf(t) {
+  const v = Object.values(t).find((x) => x instanceof Date && !isNaN(x));
+  return v ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}` : '';
+}
+
 function tidyPano(data) {
   const loc = data?.location;
   if (!loc?.pano || !loc.latLng) return null;
@@ -129,6 +136,7 @@ function tidyPano(data) {
     lng: loc.latLng.lng(),
     date: data.imageDate || '',
     links: (data.links || []).map((l) => ({ pano: l.pano, heading: l.heading })),
+    times: (data.time || []).map((t) => ({ pano: t.pano, date: monthOf(t) })).filter((t) => t.pano && t.pano !== loc.pano),
   };
 }
 

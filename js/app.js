@@ -12,7 +12,7 @@ import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 import * as GPX from './gpx.js';
 
-const VERSION = 'Round 6 (test centre button, GPX/KML route files) · 28 Dec 2026';
+const VERSION = 'Round 6.1 (Street View from your side of the road) · 28 Dec 2026';
 
 // Every Newport (Gwent) driving test starts and finishes here.
 // The spot is where Google puts the address on Stephenson Street (NP19 4XH);
@@ -1080,7 +1080,8 @@ function show(i) {
   count('steps');
   const date = monthName(img.date);
   const years = img.date ? (Date.now() - new Date(`${img.date}-01`).getTime()) / 3.156e10 : 0;
-  $('imgDate').textContent = date ? `Image: ${date}` + (years >= 4 ? ' – old picture, the road may have changed' : '') : '';
+  const farSide = img.side > IMG.wrongSide ? ' · taken from the other side of the road' : '';
+  $('imgDate').textContent = (date ? `Image: ${date}` + (years >= 4 ? ' – old picture, the road may have changed' : '') : '') + farSide;
   $('imgDate').classList.toggle('old', years >= 4);
   if (state.route.id) store.setPos(state.route.id, img.d);
   $('posText').textContent = `${dist(img.d)} of ${dist(state.geom.total)}`;

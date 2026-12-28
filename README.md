@@ -44,6 +44,10 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - **📂 Route file / Import…:** reads GPX (tracks, routes or waypoints) and KML (lines, gx:Track or pins); drag-and-drop on the PC too. `js/gpx.js` picks up to 18 via points in the middle of straight-ish stretches (with the track's heading, so dual carriageways go the right way), then up to 2 more route calls add vias where Google's line and the track part (max 25). Saved automatically, with the track kept as grey dashes on the map and a "follows the track for N%" figure. Up to 8 routes per import; re-importing the same file updates rather than duplicates.
 - Usage now also counts routes with 11+ via points (Google bills those as "Routes Pro", 5,000 free a month).
 
+## Round 6.1 (Street View from your side of the road)
+- Where Google's newest photos were taken driving the other way, the app now uses Google's older photos from the left-hand side, if they're from the last 6 years (`maxAgeYears` in `js/imagery.js`). It also searches from a spot 3 m left of the route line. On the test centre route this cut other-side photos from about 25% to 5%, for about 5 extra seconds of loading (look-ups are free).
+- Where there's still only an other-side photo, the image line says "taken from the other side of the road".
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons

@@ -71,3 +71,36 @@ test('lane track: smooth, interpolated, ignores one odd photo', () => {
   assert.ok(two(5) > -2.01 && two(5) < 0.01);
   assert.equal(laneTrack([])(5), 0);
 });
+
+test('imagery: prefers photos from our side of the road, using older ones if needed', async () => {
+  // A 200 m road heading east. Newest photos (2025) were taken driving the
+  // other way, 2 m right of the line. An older set (2023) is 2 m left.
+  const road = buildGeom([at(0, 0), at(200, 0)]);
+  const panos = new Map();
+  for (let e = 0; e <= 200; e += 10) {
+    panos.set(`O${e}`, { pano: `O${e}`, ...at(e, 2), date: '2023-08', links: [] });
+    panos.set(`W${e}`, {
+      pano: `W${e}`, ...at(e, -2), date: '2025-06', links: [],
+      times: [{ pano: `A${e}`, date: '2009-01' }, { pano: `O${e}`, date: '2023-08' }],
+    });
+  }
+  // Only the newest photo comes back from a search near a spot, as with Google.
+  const lookupNear = async (p, radius) => {
+    let best = null;
+    for (const v of panos.values()) {
+      if (!v.pano.startsWith('W')) continue;
+      const dist = haversine(p, v);
+      if (dist <= radius && (!best || dist < best.dist)) best = { dist, v };
+    }
+    return best ? { ...best.v } : null;
+  };
+  const lookupById = async (id) => (panos.has(id) ? { ...panos.get(id) } : null);
+  const { images } = await buildImageList(road, { lookupNear, lookupById });
+  assert.ok(images.length >= 18, `${images.length} images`);
+  assert.ok(images.every((i) => i.pano.startsWith('O')), images.map((i) => i.pano).join(' '));
+
+  // No older photo from our side: keeps the other-side ones rather than leave a gap.
+  for (const v of panos.values()) if (v.times) v.times = [];
+  const again = await buildImageList(road, { lookupNear, lookupById });
+  assert.ok(again.images.length >= 18 && again.images.every((i) => i.pano.startsWith('W')));
+});

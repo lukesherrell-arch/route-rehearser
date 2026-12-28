@@ -22,6 +22,15 @@ export function bearing(a, b) {
   return (deg(Math.atan2(y, x)) + 360) % 360;
 }
 
+// A point some metres away from p in a compass direction (degrees).
+export function offset(p, bearing, metres) {
+  const h = rad(bearing);
+  return {
+    lat: p.lat + (metres * Math.cos(h)) / 110574,
+    lng: p.lng + (metres * Math.sin(h)) / (111320 * Math.cos(rad(p.lat))),
+  };
+}
+
 // Smallest difference between two bearings, 0..180.
 export function angleDiff(a, b) {
   const d = Math.abs(((a - b) % 360) + 360) % 360;

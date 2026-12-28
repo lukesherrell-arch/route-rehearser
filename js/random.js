@@ -6,13 +6,7 @@ const MILE = 1609.344;
 export const milesToM = (mi) => mi * MILE;
 
 // A point some metres away from p in a compass direction (degrees).
-export function offset(p, bearing, metres) {
-  const h = (bearing * Math.PI) / 180;
-  return {
-    lat: p.lat + (metres * Math.cos(h)) / 110574,
-    lng: p.lng + (metres * Math.sin(h)) / (111320 * Math.cos((p.lat * Math.PI) / 180)),
-  };
-}
+export { offset } from './geo.js';
 
 // Straight-line distance in metres (good enough over a few miles).
 export function metresBetween(a, b) {
