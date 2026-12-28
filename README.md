@@ -64,6 +64,12 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 - The usage strip says which month and that it's this device only.
 - Route 01: 3 wrong-way photos of 1104, no gaps, about 55 s to load (1,650 free look-ups). The station → home route: 10 of 599.
 
+## Round 6.5 (lanes)
+- `manoeuvres()` now gives each turn a `keepSide` (left/right, from the same Highway Code logic as the lane hints) and roundabouts a `round` length.
+- Pass 5 in `buildImageList` (needs `turns`): in each lane zone (`laneZones`: up to 200 m before a turn; round a roundabout, inner lane for the first 60% when going right, else outer), working back from the turn, it looks through the older photos at each spot for one taken driving our way at least a lane (1.8 m+) towards the wanted side, preferring the same drive as the photo after. It stops after 3 spots with nothing better. `dropLaneStrays` then leaves out one or two photos a lane the wrong way from both neighbours.
+- Route 01: 1.6 mi now in the left lane up to the left turn (was the right-turn lane), 5.4 mi left lane round the first exit, 6.8 mi left lane for the slight left. 5.0 mi (Hartridge Farm, 3rd exit) moves to the right lane just before the roundabout; Google has nothing further back.
+- The chosen photos are saved on the device (`rr.photos`, 30 days, newest 8 routes, about 140 KB each; `VERSION` in imagery.js redoes them when the logic changes). First open of Route 01 about 70 s, then instant.
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons

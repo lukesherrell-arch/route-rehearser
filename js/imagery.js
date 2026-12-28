@@ -10,6 +10,15 @@
 
 import { project, pointAt, headingAt, sampleDistances, angleDiff, offset } from './geo.js';
 
+// Bump when the way photos are chosen changes, so saved choices are redone.
+export const VERSION = 7;
+
+// What's kept of each chosen photo when it's saved on the device.
+export function slim(img) {
+  const r = (x, n) => Math.round(x * n) / n;
+  return { pano: img.pano, lat: r(img.lat, 1e6), lng: r(img.lng, 1e6), d: r(img.d, 10), side: r(img.side, 10), date: img.date, way: img.way, heading: Math.round(img.heading) };
+}
+
 export const SETTINGS = {
   step: 10, // metres between route samples
   radius: 25, // search radius for each sample
@@ -22,13 +31,20 @@ export const SETTINGS = {
   wrongSide: 1.5, // without the car's heading: further right than this = taken from the other side
   carAngle: 60, // the car's heading within this of ours = driving our way (opposite = the other way)
   oddGap: 50, // drop an odd photo only if the step it leaves is no longer than this
+  // Lanes: before a turn, and round roundabouts, look for a photo taken in
+  // the lane the Highway Code advice puts you in.
+  laneLead: 200, // start looking this far before the turn
+  laneStep: 3.3, // a lane is about this wide
+  laneMin: 1.8, // a photo this much further over counts as another lane
+  laneReach: 8, // never move more than this far sideways (two lanes)
+  laneGap: 35, // leave out an other-lane photo among right-lane ones if the step stays this short
   preferWindow: 8, // drop an other-side photo if one from our side is this close along the route
   tryOlder: 12, // how many older photos to check at each spot, newest first
   roadAngle: 50, // a photo whose road runs further off the route's direction than this is on another road
   window: 60, // only match an image to the route within this distance of where we looked
   gapMin: 50, // a stretch longer than this with no image is marked as a gap
   fillFrom: 25, // try to fill holes bigger than this by following Google's links
-  concurrency: 6,
+  concurrency: 10,
 };
 
 // Checks an image against the route. Returns it with its distance along the
@@ -83,7 +99,8 @@ async function pool(items, n, fn, onEach) {
   await Promise.all(workers);
 }
 
-export async function buildImageList(g, { lookupNear, lookupById, onProgress }, s = SETTINGS) {
+// turns: the route's manoeuvres ({ d, keepSide, round }), from checkpoints.js.
+export async function buildImageList(g, { lookupNear, lookupById, onProgress, turns = [] }, s = SETTINGS) {
   const samples = sampleDistances(g, s.step);
   // The same photo is often asked for more than once; ask Google only once.
   const cache = new Map();
@@ -108,7 +125,7 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
       const ok = judge(g, img, d - s.window, d + s.window, s);
       if (ok && !used(ok.pano, ok.d)) keep(ok);
     },
-    (done, total) => onProgress?.(0.8 * done, total)
+    (done, total) => onProgress?.(0.7 * done, total)
   );
   let list = tidy([...found.values()].flat(), s);
 
@@ -168,8 +185,7 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
         }
       }
     }
-  }, (done) => onProgress?.(0.8 + (0.2 * done) / ticks, 1));
-  onProgress?.(1, 1);
+  }, (done) => onProgress?.(0.7 + (0.15 * done) / ticks, 1));
   if (swap.size) list = tidy(list.map((img) => swap.get(img) || img), s);
 
   // Pass 4: drop single odd photos (years apart from the ones either side,
@@ -178,8 +194,111 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
   list = dropOddOnes(list, s);
   if (list.length < before) await fillHoles();
 
+  // Pass 5: lanes. Google keeps photos from every drive past a spot, often in
+  // different lanes. Before each turn (and round roundabouts), working back
+  // from the turn, use a photo taken driving our way at least a lane further
+  // towards the side the advice says, if there is one. Newest first, the same
+  // drive as the photo after it where possible. Stops where the extra lane
+  // runs out. Stray photos from the other lane in between are left out, so
+  // stepping doesn't hop between lanes.
+  const zones = laneZones(turns, s);
+  const laneSwap = new Map();
+  await pool(
+    zones,
+    s.concurrency,
+    async (z) => {
+      const items = list.filter((img) => img.d >= z.from && img.d <= z.to && img.way !== -1).reverse();
+      let dates = []; // drives that were in the wanted lane at the photo after this one
+      let misses = 0;
+      for (const img of items) {
+        const pick = async (times) => {
+          let best = null;
+          for (const t of times) {
+            const ok = judge(g, await byId(t.pano), img.d - 10, img.d + 10, s);
+            if (!ok || ok.way !== 1) continue;
+            const over = (ok.side - img.side) * z.dir;
+            if (over < s.laneMin || over > s.laneReach) continue;
+            const lanes = Math.round(over / s.laneStep);
+            const rank = [lanes, dates.indexOf(ok.date) === -1 ? -99 : -dates.indexOf(ok.date), ok.date];
+            if (!best || cmp(rank, best.rank) > 0) best = { ok, rank, lanes };
+          }
+          return best;
+        };
+        const times = (img.times || []).filter((t) => !used(t.pano, img.d));
+        let best = dates.length ? await pick(times.filter((t) => dates.includes(t.date))) : null;
+        if (!best) best = await pick(times.sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, s.tryOlder));
+        if (best) {
+          laneSwap.set(img, best.ok);
+          misses = 0;
+          dates = [best.ok.date, ...dates.filter((d) => d !== best.ok.date)].slice(0, 3);
+        } else {
+          if (++misses >= 3) break; // no other lane here (or it has ended)
+        }
+      }
+    },
+    (done, total) => onProgress?.(0.85 + (0.15 * done) / total, 1)
+  );
+  if (laneSwap.size) list = tidy(list.map((img) => laneSwap.get(img) || img), s);
+  list = dropLaneStrays(list, zones, s);
+  onProgress?.(1, 1);
+
   for (const img of list) img.heading = headingAt(g, img.d);
   return { images: list, gaps: findGaps(list, g.total, s.gapMin) };
+}
+
+// Stretches of the route where one side is wanted: dir -1 = left, +1 = right.
+// Approach: up to laneLead before the turn (not back past the turn before).
+// Roundabout going right: inner lane for the first 60%, then out to exit.
+export function laneZones(turns = [], s = SETTINGS) {
+  const zones = [];
+  let prevEnd = 0;
+  for (const m of turns) {
+    const len = m.round || 0;
+    if (m.keepSide) {
+      const dir = m.keepSide === 'left' ? -1 : 1;
+      const from = Math.max(prevEnd + 20, m.d - s.laneLead);
+      if (from < m.d) zones.push({ from, to: m.d, dir });
+      if (len && dir === 1) {
+        zones.push({ from: m.d, to: m.d + 0.6 * len, dir: 1 });
+        zones.push({ from: m.d + 0.6 * len, to: m.d + len, dir: -1 });
+      } else if (len) zones.push({ from: m.d, to: m.d + len, dir: -1 });
+    }
+    prevEnd = Math.max(prevEnd, m.d + len);
+  }
+  return zones;
+}
+
+// In a lane zone, one or two photos a lane the wrong way from the photos
+// either side (e.g. the inner lane of a roundabout when taking the first
+// exit) are left out, if the step that leaves is short enough.
+export function dropLaneStrays(list, zones, s = SETTINGS) {
+  const zoneAt = (d) => zones.find((z) => d >= z.from && d <= z.to);
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const a = out[out.length - 1];
+    const z = zoneAt(list[i].d);
+    let skip = 0;
+    if (a && z) {
+      for (const n of [1, 2]) {
+        const c = list[i + n];
+        const run = list.slice(i, i + n);
+        if (!c || c.d - a.d > s.laneGap * (n === 1 ? 1 : 1.4)) continue;
+        if (run.every((b) => (b.side - a.side) * z.dir <= -s.laneMin && (b.side - c.side) * z.dir <= -s.laneMin)) {
+          skip = n;
+          break;
+        }
+      }
+    }
+    if (skip) i += skip - 1;
+    else out.push(list[i]);
+  }
+  return out;
+}
+
+// Compares [number, number, 'YYYY-MM'] rankings: bigger is better.
+function cmp(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+  return 0;
 }
 
 const year = (img) => (img.date ? Number(img.date.slice(0, 4)) + (Number(img.date.slice(5, 7)) || 6) / 12 : null);

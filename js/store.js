@@ -107,3 +107,20 @@ export function setPos(id, d) {
   all[id] = Math.round(d);
   write(PLACES, all);
 }
+
+// The Street View photos chosen for each route, so reopening one is instant.
+// Kept on this device only (not cloud-synced), for 30 days, newest 8 routes.
+const PHOTOS = 'rr.photos';
+const PHOTO_DAYS = 30;
+
+export function getPhotos(key) {
+  const e = read(PHOTOS, {})[key];
+  return e && Date.now() - e.at < PHOTO_DAYS * 864e5 ? e : null;
+}
+
+export function setPhotos(key, data) {
+  const all = read(PHOTOS, {});
+  all[key] = { ...data, at: Date.now() };
+  const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+  if (!write(PHOTOS, Object.fromEntries(keep))) write(PHOTOS, { [key]: all[key] }); // full: keep just this one
+}

@@ -162,3 +162,45 @@ test('imagery: goes by the way the Google car was driving, not just the side', a
   assert.ok(images.every((i) => i.pano.startsWith('O') && i.way === 1), images.map((i) => i.pano).join(' '));
   assert.ok(!images.some((i) => i.pano === 'O100'), 'the lone 2012 photo between 2021 ones is left out');
 });
+
+test('imagery: before a left turn, uses photos from the left lane', async () => {
+  // Two lanes our way. The newest drive was in the right lane (1.5 m right of
+  // the line), an older one in the left lane (2 m left). Left turn at 300 m.
+  const road = buildGeom([at(0, 0), at(400, 0)]);
+  const links = [{ pano: 'a', heading: 90 }, { pano: 'b', heading: 270 }];
+  const panos = [];
+  for (let e = 0; e <= 400; e += 10) {
+    panos.push({ pano: `R${e}`, ...at(e, -1.5), date: '2025-06', car: 90, links, times: [{ pano: `L${e}`, date: '2024-10' }] });
+    panos.push({ pano: `L${e}`, ...at(e, 2), date: '2024-10', car: 90, links });
+  }
+  // As with Google, a search near a spot only finds the newest photo there;
+  // the older drive (in the left lane) is only listed in its times.
+  const lookupNear = async (p, radius) => {
+    let best = null;
+    for (const v of panos) {
+      if (!v.pano.startsWith('R')) continue;
+      const dist = haversine(p, v);
+      if (dist <= radius && (!best || dist < best.dist)) best = { dist, v };
+    }
+    return best ? { ...best.v } : null;
+  };
+  const lookupById = async (id) => ({ ...panos.find((v) => v.pano === id) });
+  const turns = [{ d: 300, keepSide: 'left' }];
+  const { images } = await buildImageList(road, { lookupNear, lookupById, turns });
+  const zone = images.filter((i) => i.d > 110 && i.d < 295);
+  const before = images.filter((i) => i.d < 90);
+  assert.ok(zone.length >= 15 && zone.every((i) => i.pano.startsWith('L')), zone.map((i) => i.pano).join(' '));
+  assert.ok(before.every((i) => i.pano.startsWith('R')), 'far from the turn: newest photos kept');
+});
+
+test('lane strays: a photo a lane the wrong way in a turn zone is left out', async () => {
+  const { dropLaneStrays } = await import('../js/imagery.js');
+  const mk = (d, side) => ({ d, side });
+  const list = [mk(0, -2), mk(10, -2.2), mk(20, 2.5), mk(30, -2), mk(40, -2.1), mk(50, 2.4), mk(60, 2.6), mk(70, -2)];
+  const out = dropLaneStrays(list, [{ from: 0, to: 100, dir: -1 }]);
+  assert.deepEqual(out.map((x) => x.d), [0, 10, 30, 40, 70]);
+  // Wanting the right lane, the left-lane pair between right-lane ones goes.
+  assert.deepEqual(dropLaneStrays(list, [{ from: 0, to: 100, dir: 1 }]).map((x) => x.d), [0, 10, 20, 50, 60, 70]);
+  // Outside a zone, nothing goes.
+  assert.equal(dropLaneStrays(list, []).length, list.length);
+});

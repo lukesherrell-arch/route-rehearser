@@ -2,7 +2,7 @@
 
 import * as G from './google.js';
 import { buildGeom, project, pointAt } from './geo.js';
-import { buildImageList, laneTrack, SETTINGS as IMG } from './imagery.js';
+import { buildImageList, laneTrack, slim, SETTINGS as IMG, VERSION as IMG_VERSION } from './imagery.js';
 import * as store from './store.js';
 import * as CP from './checkpoints.js';
 import { ribbon } from './overlay.js';
@@ -12,7 +12,7 @@ import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 import * as GPX from './gpx.js';
 
-const VERSION = 'Round 6.4 (photos chosen by which way the Google car was driving) · 28 Dec 2026';
+const VERSION = 'Round 6.5 (photos in the right lane for each turn, reopening a route is instant) · 28 Dec 2026';
 
 // Every Newport (Gwent) driving test starts and finishes here.
 // The spot is where Google puts the address on Stephenson Street (NP19 4XH);
@@ -769,14 +769,22 @@ async function rehearse() {
   await setUpMiniMap();
   const key = routeKey(state.route);
   if (state.imagery?.key !== key) {
-    $('loading').hidden = false;
-    $('loadBar').value = 0;
-    const res = await buildImageList(state.geom, {
-      lookupNear: G.lookupNear,
-      lookupById: G.lookupById,
-      onProgress: (done, total) => ($('loadBar').value = done / total),
-    });
-    $('loading').hidden = true;
+    // Photos already chosen for this route on this device are reused.
+    const photoKey = `${IMG_VERSION}|${key}`;
+    let res = store.getPhotos(photoKey);
+    if (!res) {
+      $('loading').hidden = false;
+      $('loadBar').value = 0;
+      res = await buildImageList(state.geom, {
+        lookupNear: G.lookupNear,
+        lookupById: G.lookupById,
+        turns: state.moves,
+        onProgress: (done, total) => ($('loadBar').value = done / total),
+      });
+      $('loading').hidden = true;
+      res = { images: res.images.map(slim), gaps: res.gaps };
+      store.setPhotos(photoKey, res);
+    }
     state.imagery = { key, ...res, sideAt: laneTrack(res.images) };
     state.idx = 0;
     drawTrack();

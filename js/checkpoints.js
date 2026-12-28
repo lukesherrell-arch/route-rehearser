@@ -89,6 +89,29 @@ export function roundaboutTurn(g, d, limit = 150) {
   return turn(inbound, headingAt(g, d + Math.min(L, max), 15));
 }
 
+// How far along the route the roundabout itself goes, from entering it to
+// the exit road (where the road stops bending).
+export function roundaboutLength(g, d, limit = 150) {
+  const max = Math.max(40, Math.min(limit, g.total - d - 1));
+  let L = 40;
+  for (; L + 30 <= max; L += 10) {
+    if (Math.abs(turn(headingAt(g, d + L, 15), headingAt(g, d + L + 30, 15))) < 8) break;
+  }
+  return Math.min(L, max);
+}
+
+// 'left', 'right' or null: the lane the Highway Code advice puts you in.
+export function keepSide(type, text, exitTurn, exit) {
+  if (type === 'roundabout') {
+    if (exit === 1 || exitTurn < -45) return 'left';
+    return exitTurn > 45 ? 'right' : 'left';
+  }
+  if (type === 'left') return 'left';
+  if (type === 'right') return 'right';
+  if (type === 'keep' || type === 'merge') return /\bleft\b/i.test(text) ? 'left' : /\bright\b/i.test(text) ? 'right' : null;
+  return null;
+}
+
 function laneHint(type, exitTurn, exit) {
   if (type === 'roundabout') {
     if (exit === 1 || (exit == null && exitTurn < -45)) return 'Usually left lane · signal left as you approach';
@@ -121,7 +144,13 @@ export function manoeuvres(g, steps = []) {
     const d = at[i];
     // Only look as far as the next instruction, in case that's another turn.
     const exitTurn = type === 'roundabout' ? roundaboutTurn(g, d, (at[i + 1] ?? g.total) - d) : 0;
-    out.push({ d, type: type || 'straight', text, more: more.join(' · '), lane: type ? laneHint(type, exitTurn, exitNumber(text)) : '' });
+    const exit = exitNumber(text);
+    const move = { d, type: type || 'straight', text, more: more.join(' · '), lane: type ? laneHint(type, exitTurn, exit) : '' };
+    // Which side of the road to be on for this turn (used to pick Street View
+    // photos in the right lane), and for roundabouts how far round it goes.
+    move.keepSide = keepSide(type, text, exitTurn, exit);
+    if (type === 'roundabout') move.round = roundaboutLength(g, d, (at[i + 1] ?? g.total) - d);
+    out.push(move);
   });
   out.push({ d: g.total, type: 'arrive', text: 'Arrive at your destination', lane: '' });
   return out;
