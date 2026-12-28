@@ -12,7 +12,7 @@ import * as Cloud from './cloud.js';
 import * as RND from './random.js';
 import * as GPX from './gpx.js';
 
-const VERSION = 'Round 6.2 (older photos from your side of the road, any age) · 28 Dec 2026';
+const VERSION = 'Round 6.3 (no side-street photos, loop routes fully covered, pop-up only for your own pins) · 28 Dec 2026';
 
 // Every Newport (Gwent) driving test starts and finishes here.
 // The spot is where Google puts the address on Stephenson Street (NP19 4XH);
@@ -1052,7 +1052,9 @@ function renderRoadStatus() {
 }
 
 function updateCheckpointCard(d) {
-  const c = CP.checkpointNear(state.route.checkpoints, d);
+  // Only Luke's own pins and checkpoints he has edited: the sat-nav banner
+  // already gives Google's turn instructions.
+  const c = CP.checkpointNear(state.route.checkpoints.filter((x) => !x.auto || x.edited), d);
   $('cpCard').hidden = !c;
   if (!c) return;
   if ($('cpCard').dataset.id !== c.id) $('cpCard').classList.remove('open'); // new one starts small
@@ -1311,7 +1313,7 @@ function closePin() {
       note: $('pinNote').value.trim(),
       hidden: $('pinHidden').checked,
     };
-    if (cp) Object.assign(cp, fields);
+    if (cp) Object.assign(cp, fields, cp.auto ? { edited: true } : {});
     else {
       const d = state.imagery.images[state.idx].d;
       const at = pointAt(state.geom, d);

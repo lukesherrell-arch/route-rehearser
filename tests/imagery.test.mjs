@@ -110,3 +110,27 @@ test('imagery: prefers photos from our side of the road, using older ones if nee
   const again = await buildImageList(road, { lookupNear, lookupById });
   assert.ok(again.images.length >= 18 && again.images.every((i) => i.pano.startsWith('W')));
 });
+
+test('imagery: drops photos on a side street, reuses photos on a loop back', async () => {
+  // Out east 300 m, a U-turn, back west along the same road.
+  const loop = buildGeom([at(0, 0), at(300, 0), at(300, 1), at(0, 1)]);
+  const panos = new Map();
+  for (let e = 0; e <= 300; e += 10) {
+    panos.set(`E${e}`, { pano: `E${e}`, ...at(e, 2.5), date: '2025-06', links: [{ pano: 'x', heading: 90 }, { pano: 'y', heading: 270 }] });
+  }
+  // A side street photo right by the road, its own road running north-south.
+  panos.set('S', { pano: 'S', ...at(150, 6), date: '2025-06', links: [{ pano: 'z', heading: 0 }, { pano: 'w', heading: 180 }] });
+  const lookupNear = async (p, radius) => {
+    let best = null;
+    for (const v of panos.values()) {
+      const dist = haversine(p, v);
+      if (dist <= radius && (!best || dist < best.dist)) best = { dist, v };
+    }
+    return best ? { ...best.v } : null;
+  };
+  const lookupById = async (id) => (panos.has(id) ? { ...panos.get(id) } : null);
+  const { images, gaps } = await buildImageList(loop, { lookupNear, lookupById });
+  assert.ok(!images.some((i) => i.pano === 'S'), 'side street photo dropped');
+  assert.ok(images.some((i) => i.d > 400), 'photos used again on the way back');
+  assert.equal(gaps.length, 0, JSON.stringify(gaps));
+});

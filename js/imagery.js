@@ -21,6 +21,7 @@ export const SETTINGS = {
   wrongSide: 1.5, // further right than this = photo taken from the other side of the road
   preferWindow: 8, // drop an other-side photo if one from our side is this close along the route
   tryOlder: 12, // how many older photos to check at each spot, newest first
+  roadAngle: 50, // a photo whose road runs further off the route's direction than this is on another road
   window: 60, // only match an image to the route within this distance of where we looked
   gapMin: 50, // a stretch longer than this with no image is marked as a gap
   fillFrom: 25, // try to fill holes bigger than this by following Google's links
@@ -34,7 +35,21 @@ export function judge(g, img, dMin, dMax, s = SETTINGS) {
   const pr = project(g, img, dMin, dMax);
   if (!pr) return null;
   if (pr.side > s.maxRight || pr.side < -s.maxLeft) return null;
+  if (!alongRoad(g, img, pr.d, s)) return null;
   return { ...img, d: pr.d, side: pr.side };
+}
+
+// Google links each photo to the next ones along its own road. If none of
+// those links runs the way our route does (either direction, a little before
+// or after, to allow for bends and turns), the photo is on a side street or
+// a road alongside, even if it is close to our line.
+function alongRoad(g, img, d, s) {
+  const links = (img.links || []).filter((l) => Number.isFinite(l.heading));
+  if (!links.length) return true; // nothing to go on
+  return [d - 10, d, d + 10].some((x) => {
+    const want = headingAt(g, Math.max(0, x));
+    return links.some((l) => Math.min(angleDiff(l.heading, want), angleDiff(l.heading, want + 180)) <= s.roadAngle);
+  });
 }
 
 async function pool(items, n, fn, onEach) {
@@ -53,7 +68,12 @@ async function pool(items, n, fn, onEach) {
 
 export async function buildImageList(g, { lookupNear, lookupById, onProgress }, s = SETTINGS) {
   const samples = sampleDistances(g, s.step);
-  const found = new Map(); // pano id -> judged image
+  // Judged images by pano id. A route that comes back along the same road
+  // (a loop, or an in-and-out spur) can use a photo again further along.
+  const found = new Map(); // pano id -> [judged image, ...]
+  const used = (pano, d) => (found.get(pano) || []).some((x) => Math.abs(x.d - d) < 40);
+  const keep = (img) => found.set(img.pano, [...(found.get(img.pano) || []), img]);
+  const all = () => [...found.values()].flat();
 
   // Pass 1: nearest image to every sample point.
   await pool(
@@ -63,12 +83,12 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
       const spot = offset(pointAt(g, d), headingAt(g, d, 1) - 90, s.lookLeft);
       const img = await lookupNear(spot, s.radius).catch(() => null);
       const ok = judge(g, img, d - s.window, d + s.window, s);
-      if (ok && !found.has(ok.pano)) found.set(ok.pano, ok);
+      if (ok && !used(ok.pano, ok.d)) keep(ok);
     },
     (done, total) => onProgress?.(done, total)
   );
 
-  let list = tidy([...found.values()], s);
+  let list = tidy(all(), s);
 
   // Pass 2: where there's a hole, follow Google's own links from the image
   // before it, choosing the link that points most along the route.
@@ -81,13 +101,13 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
       for (let k = 0; k < 15; k++) {
         const want = headingAt(g, cur.d);
         const link = (cur.links || [])
-          .filter((l) => l.pano && angleDiff(l.heading, want) < 60 && !found.has(l.pano))
+          .filter((l) => l.pano && angleDiff(l.heading, want) < 60 && !used(l.pano, cur.d))
           .sort((a, b) => angleDiff(a.heading, want) - angleDiff(b.heading, want))[0];
         if (!link) break;
         const img = await lookupById(link.pano).catch(() => null);
         const ok = judge(g, img, cur.d - 5, cur.d + 60, s);
         if (!ok || ok.d <= cur.d + 2 || ok.d >= nextD - 3) break;
-        found.set(ok.pano, ok);
+        keep(ok);
         filled.push(ok);
         cur = ok;
       }
@@ -105,20 +125,20 @@ export async function buildImageList(g, { lookupNear, lookupById, onProgress }, 
     s.concurrency,
     async (img) => {
       const older = img.times
-        .filter((t) => !found.has(t.pano))
+        .filter((t) => !used(t.pano, img.d))
         .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
         .slice(0, s.tryOlder);
       for (const t of older) {
         const alt = await lookupById(t.pano).catch(() => null);
         const ok = judge(g, alt, img.d - 15, img.d + 15, s);
         if (ok && ok.side <= s.wrongSide) {
-          swap.set(img.pano, ok);
+          swap.set(img, ok);
           return;
         }
       }
     }
   );
-  if (swap.size) list = tidy(list.map((img) => swap.get(img.pano) || img), s);
+  if (swap.size) list = tidy(list.map((img) => swap.get(img) || img), s);
 
   for (const img of list) img.heading = headingAt(g, img.d);
   return { images: list, gaps: findGaps(list, g.total, s.gapMin) };

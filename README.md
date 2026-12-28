@@ -51,6 +51,11 @@ See `route-rehearser-HANDOVER.md` for the full plan.
 ## Round 6.2
 - No age limit on the older photos any more: the newest photo from our side is used, however old (up to 12 dates checked per spot). Old ones get the usual "old picture" warning. On the test centre route, other-side photos fell from 52 to 10, none in a stretch longer than about 20 m.
 
+## Round 6.3
+- A photo is dropped if none of Google's links from it run along the route's direction (`roadAngle` in `js/imagery.js`): those were side streets right by the road (Luke saw "looking at a wall" at 1.6 and 1.9 mi on Route 01).
+- Loop routes and in-and-out spurs can use the same photo again further along. Before this, the last half-mile of Route 01 (back down Corporation Road) had no Street View at all; now there are no gaps.
+- The checkpoint pop-up over Street View now shows only for Luke's own pins and auto checkpoints he has edited (`edited: true`). The orange marks on the slider are unchanged.
+
 ## Files
 - `index.html`, `css/app.css` — the page
 - `js/app.js` — screens and buttons
